@@ -15,15 +15,12 @@ from pathlib import Path
 
 app = modal.App("student-loan-calculator-api")
 
-# Create image with all dependencies and local module copied in
+# Create image with all dependencies and local module copied in.
+# requirements-modal.txt pins the versions the calculator was built with.
 image = (
     modal.Image.debian_slim(python_version="3.13")
-    .pip_install(
-        "fastapi",
-        "pydantic",
-        "numpy",
-        "pandas",
-        "policyengine-uk==2.72.2",
+    .pip_install_from_requirements(
+        str(Path(__file__).with_name("requirements-modal.txt"))
     )
     .add_local_file(
         Path(__file__).parent / "student_loan_effective_ni.py",
@@ -55,8 +52,10 @@ def fastapi_app():
 
     import numpy as np
     from fastapi import FastAPI, HTTPException
+    from fastapi.exceptions import RequestValidationError
     from fastapi.middleware.cors import CORSMiddleware
-    from pydantic import BaseModel, Field
+    from fastapi.responses import JSONResponse
+    from pydantic import BaseModel, ConfigDict, Field
 
     from student_loan_effective_ni import (
         get_tax_parameters,
@@ -88,8 +87,16 @@ def fastapi_app():
         allow_headers=["*"],
     )
 
+    @api.exception_handler(RequestValidationError)
+    async def refuse_request(request, error):
+        """Say which input is wrong, without its value, which JSON may not allow."""
+        detail = [{key: item[key] for key in ("type", "loc", "msg")} for item in error.errors()]
+        return JSONResponse(status_code=422, content={"detail": detail})
+
     class CalculatorInput(BaseModel):
         """API request model for calculator inputs."""
+        model_config = ConfigDict(allow_inf_nan=False)
+
         starting_salary: float = Field(default=30000, ge=0)
         loan_amount: float = Field(default=45000, ge=0)
         plan: str = Field(default="plan2")
@@ -101,6 +108,8 @@ def fastapi_app():
 
     class CompleteMTRInput(BaseModel):
         """API request model for complete marginal tax rate calculation."""
+        model_config = ConfigDict(allow_inf_nan=False)
+
         year: int = Field(default=2026, ge=2025, le=2030)
         student_loan_plan: str = Field(default="PLAN_2")
         num_children: int = Field(default=0, ge=0, le=10)

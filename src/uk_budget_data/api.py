@@ -12,8 +12,10 @@ from typing import Optional
 
 import numpy as np
 from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from .student_loan_effective_ni import (
     get_tax_parameters,
@@ -47,8 +49,17 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(RequestValidationError)
+async def refuse_request(request, error):
+    """Say which input is wrong, without its value, which JSON may not allow."""
+    detail = [{key: item[key] for key in ("type", "loc", "msg")} for item in error.errors()]
+    return JSONResponse(status_code=422, content={"detail": detail})
+
+
 class CalculatorInput(BaseModel):
     """API request model for calculator inputs."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
 
     starting_salary: float = Field(
         default=30000, ge=0, description="Starting annual salary (GBP)"
@@ -91,6 +102,8 @@ class CalculatorInput(BaseModel):
 
 class CompleteMTRInput(BaseModel):
     """API request model for complete marginal tax rate calculation including UC."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
 
     year: int = Field(
         default=2026,
