@@ -15,12 +15,35 @@ a generational tax disparity:
 All rates are read directly from PolicyEngine UK parameters.
 """
 
+import os
 from dataclasses import dataclass
 from functools import lru_cache
 
 import numpy as np
 import pandas as pd
-from policyengine_uk import CountryTaxBenefitSystem, Simulation
+from policyengine_core.parameters import parameter_node
+
+
+class _FilesInNameOrder:
+    """The os module, with listdir in name order.
+
+    policyengine-core 3.23.6 uprates parameters in the order it lists their
+    files. That order varies between machines, and in some orders benefit
+    amounts are not uprated. This must be in place before policyengine_uk is
+    imported, and must stay there, as each Simulation loads the parameters
+    again.
+    """
+
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+    def listdir(self, path):
+        return sorted(os.listdir(path))
+
+
+parameter_node.os = _FilesInNameOrder()
+
+from policyengine_uk import CountryTaxBenefitSystem, Simulation  # noqa: E402
 
 
 # Cache the TaxBenefitSystem globally - this is expensive to create
